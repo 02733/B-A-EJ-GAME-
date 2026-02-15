@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>Doom-like Extended</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background-color: #000;
+      font-family: Arial, sans-serif;
+    }
+    canvas {
+      display: block;
+    }
+    #ui {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      color: white;
+      font-size: 20px;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.5);
+      padding: 5px 10px;
+      border: 2px solid gold;
+      border-radius: 5px;
+    }
+  </style>
+</head>
+<body>
+<div id="ui">SCORE: 0</div>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const uiElement = document.getElementById('ui');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// Mapa świata
+const map = [
+  [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+];
+
+const mapSize = map.length;
+const tileSize = 64;
+
+// Pozycja gracza
+let playerX = 1.5 * tileSize;
+let playerY = 1.5 * tileSize;
+let playerAngle = 0;
+const moveSpeed = 0.05;
+const rotSpeed = 0.04;
+
+// System punktów
+let score = 0;
+
+// Przeciwnicy
+let enemies = [];
+
+// Typ przeciwnika - zielony człowiek
+const enemyType = {
+  color: '#00FF00',
+  size: 35, 
+  speed: 0.015, 
+  points: 300, 
+  health: 150,
+  maxHealth: 150,
+  name: "Green Man"
+};
+
+// Pociski
+let bullets = [];
+const bulletSpeed = 0.3;
+let bulletDamage = 50;
+
+function initEnemies() {
+  enemies = [];
+  const positions = [
+    {x: 5 * tileSize, y: 5 * tileSize},
+    {x: 10 * tileSize, y: 8 * tileSize},
+    {x: 3 * tileSize, y: 12 * tileSize},
+    {x: 12 * tileSize, y: 3 * tileSize},
+    {x: 8 * tileSize, y: 10 * tileSize}
+  ];
+  
+  positions.forEach(pos => {
+    enemies.push({
+      x: pos.x,
+      y: pos.y,
+      health: enemyType.health,
+      maxHealth: enemyType.maxHealth,
+      ...enemyType
+    });
+  });
+}
+
+function checkCollision(x1, y1, size1, x2, y2, size2) {
+  return Math.abs(x1 - x2) < (size1 + size2) / 2 && 
+         Math.abs(y1 - y2) < (size1 + size2) / 2;
+}
+
+function updateEnemies() {
+  enemies.forEach(enemy => {
+    const dx = playerX - enemy.x;
+    const dy = playerY - enemy.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    
+    if (distance > 30) {
+      enemy.x += (dx / distance) * enemy.speed * tileSize;
+      enemy.y += (dy / distance) * enemy.speed * tileSize;
+      
+      if (isWall(enemy.x, enemy.y)) {
+        enemy.x -= (dx / distance) * enemy.speed * tileSize;
+        enemy.y -= (dy / distance) * enemy.speed * tileSize;
+      }
+    }
+  });
+}
+
+function updateBullets() {
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const bullet = bullets[i];
+    bullet.x += Math.cos(bullet.angle) * bulletSpeed * tileSize;
+    bullet.y += Math.sin(bullet.angle) * bulletSpeed * tileSize;
+    
+    if (bullet.x < 0 || bullet.x > mapSize * tileSize || 
+        bullet.y < 0 || bullet.y > mapSize * tileSize) {
+      bullets.splice(i, 1);
+      continue;
+    }
+    
+    if (isWall(bullet.x, bullet.y)) {
+      bullets.splice(i, 1);
+      continue;
+    }
+    
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      const enemy = enemies[j];
+      if (checkCollision(bullet.x, bullet.y, 5, enemy.x, enemy.y, enemy.size)) {
+        enemy.health -= bulletDamage;
+        bullets.splice(i, 1);
+        
+        if (enemy.health <= 0) {
+          score += enemy.points;
+          uiElement.textContent = `SCORE: ${score}`;
+          enemies.splice(j, 1);
+        }
+        break;
+      }
+    }
+  }
+}
+
+const keys = {};
+
+function handleInput() {
+  if (keys['a'] || keys['ArrowLeft']) playerAngle -= rotSpeed;
+  if (keys['d'] || keys['ArrowRight']) playerAngle += rotSpeed;
+
+  const moveStep = moveSpeed * tileSize;
+
+  if (keys['w'] || keys['ArrowUp']) {
+    const nextX = playerX + Math.cos(playerAngle) * moveStep;
+    const nextY = playerY + Math.sin(playerAngle) * moveStep;
+    if (!isWall(nextX, nextY)) {
+      playerX = nextX;
+      playerY = nextY;
+    }
+  }
+
+  if (keys['s'] || keys['ArrowDown']) {
+    const nextX = playerX - Math.cos(playerAngle) * moveStep;
+    const nextY = playerY - Math.sin(playerAngle) * moveStep;
+    if (!isWall(nextX, nextY)) {
+      playerX = nextX;
+      playerY = nextY;
+    }
+  }
+}
+
+function isWall(x, y) {
+  const gridX = Math.floor(x / tileSize);
+  const gridY = Math.floor(y / tileSize);
+  if (gridX < 0 || gridY < 0 || gridX >= mapSize || gridY >= mapSize) return true;
+  return map[gridY][gridX] === 1;
+}
+
+function castRay(angle) {
+  const precision = 0.05;
+  let rayX = playerX;
+  let rayY = playerY;
+
+  while (true) {
+    rayX += Math.cos(angle) * precision;
+    rayY += Math.sin(angle) * precision;
+
+    const gridX = Math.floor(rayX / tileSize);
+    const gridY = Math.floor(rayY / tileSize);
+
+    if (gridX < 0 || gridY < 0 || gridX >= mapSize || gridY >= mapSize) return Infinity;
+    if (map[gridY][gridX] === 1) {
+      const dist = Math.sqrt((rayX - playerX) ** 2 + (rayY - playerY) ** 2);
+      return dist * Math.cos(angle - playerAngle);
+    }
+  }
+}
+
+function canSeeEnemy(enemyX, enemyY) {
+  // Sprawdź czy gracz może zobaczyć przeciwnika (bez kolizji ze ścianami)
+  const dx = enemyX - playerX;
+  const dy = enemyY - playerY;
+  const distance = Math.sqrt(dx * dx + dy * dy);
+  const angle = Math.atan2(dy, dx);
+  
+  // Sprawdź czy kąt mieści się w polu widzenia
+  const angleDiff = Math.abs(angle - playerAngle);
+  if (angleDiff > Math.PI / 3) return false; // Poza polem widzenia
+  
+  // Sprawdź kolizję ze ścianami
+  const steps = 20;
+  for (let i = 0; i < steps; i++) {
+    const checkX = playerX + (dx * i / steps);
+    const checkY = playerY + (dy * i / steps);
+    if (isWall(checkX, checkY)) {
+      return false; // Ściana blokuje widoczność
+    }
+  }
+  
+  return true;
+}
+
+function drawGreenMan(x, y, width, height) {
+  // Głowa
+  ctx.fillStyle = '#00CC00';
+  ctx.beginPath();
+  ctx.arc(x + width/2, y + height/4, width/4, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Oczy
+  ctx.fillStyle = 'black';
+  ctx.beginPath();
+  ctx.arc(x + width/2 - width/8, y + height/4 - height/16, width/16, 0, Math.PI * 2);
+  ctx.arc(x + width/2 + width/8, y + height/4 - height/16, width/16, 0, Math.PI * 2);
+  ctx.fill();
+  
+  // Usta
+  ctx.beginPath();
+  ctx.arc(x + width/2, y + height/4 + height/12, width/8, 0, Math.PI, false);
+  ctx.strokeStyle = 'black';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  
+  // Tułów
+  ctx.fillStyle = '#00FF00';
+  ctx.fillRect(x + width/3, y + height/3, width/3, height/2);
+  
+  // Ręce
+  ctx.fillRect(x + width/6, y + height/3, width/6, height/3);
+  ctx.fillRect(x + width*2/3, y + height/3, width/6, height/3);
+  
+  // Nogi
+  ctx.fillRect(x + width/3, y + height*5/6, width/6, height/3);
+  ctx.fillRect(x + width/2, y + height*5/6, width/6, height/3);
+}
+
+function renderScene() {
+  const fov = Math.PI / 3;
+  const numRays = canvas.width;
+  
+  // Kontrastowe tło - ciemnoniebieskie niebo
+  ctx.fillStyle = '#000033';
+  ctx.fillRect(0, 0, canvas.width, canvas.height/2);
+  
+  // Kontrastowa podłoga - ciemnoszara
+  ctx.fillStyle = '#333333';
+  ctx.fillRect(0, canvas.height/2, canvas.width, canvas.height/2);
+
+  // Renderuj ściany z kontrastowymi kolorami
+  for (let i = 0; i < numRays; i++) {
+    const rayAngle = playerAngle - fov / 2 + (fov * i) / numRays;
+    const dist = castRay(rayAngle);
+
+    const wallHeight = (tileSize * canvas.height) / (dist + 0.0001);
+
+    // Kontrastowy kolor ścian - czerwono-brązowy
+    const brightness = Math.max(50, 255 - dist * 0.8);
+    ctx.fillStyle = `rgb(${brightness}, ${Math.max(0, brightness-50)}, ${Math.max(0, brightness-100)})`;
+    ctx.fillRect(i, (canvas.height - wallHeight) / 2, 1, wallHeight);
+  }
+
+  // Renderuj przeciwników tylko jeśli są widoczni (bez ścian między nimi a graczem)
+  enemies.forEach(enemy => {
+    if (canSeeEnemy(enemy.x, enemy.y)) {
+      const dx = enemy.x - playerX;
+      const dy = enemy.y - playerY;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      
+      if (distance > 0) {
+        const angle = Math.atan2(dy, dx) - playerAngle;
+        const screenX = (angle / (fov / 2)) * (canvas.width / 2) + canvas.width / 2;
+        const height = (enemy.size * canvas.height) / (distance + 0.0001);
+        const width = height * 0.6;
+        
+        // Rysuj zielonego człowieka
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.3, 1 - distance / 400);
+        drawGreenMan(screenX - width/2, canvas.height/2 - height/2, width, height);
+        ctx.restore();
+        
+        // Pasek życia
+        const healthPercent = enemy.health / enemy.maxHealth;
+        const barWidth = width;
+        const barHeight = 6;
+        
+        ctx.fillStyle = 'red';
+        ctx.fillRect(screenX - width/2, canvas.height/2 - height/2 - 12, barWidth, barHeight);
+        
+        ctx.fillStyle = 'lime';
+        ctx.fillRect(screenX - width/2, canvas.height/2 - height/2 - 12, barWidth * healthPercent, barHeight);
+      }
+    }
+  });
+
+  // Renderuj pociski
+  bullets.forEach(bullet => {
+    const dx = bullet.x - playerX;
+    const dy = bullet.y - playerY;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    
+    if (distance > 0) {
+      const angle = Math.atan2(dy, dx) - playerAngle;
+      const screenX = (angle / (fov / 2)) * (canvas.width / 2) + canvas.width / 2;
+      const height = (5 * canvas.height) / (distance + 0.0001);
+      
+      ctx.fillStyle = 'yellow';
+      ctx.fillRect(screenX, canvas.height/2 - height/2, 3, height);
+    }
+  });
+}
+
+function renderCrosshair() {
+  const centerX = canvas.width / 2;
+  const centerY = canvas.height / 2;
+  
+  ctx.strokeStyle = 'white';
+  ctx.lineWidth = 2;
+  
+  ctx.beginPath();
+  ctx.moveTo(centerX - 15, centerY);
+  ctx.lineTo(centerX - 5, centerY);
+  ctx.stroke();
+  
+  ctx.beginPath();
+  ctx.moveTo(centerX + 5, centerY);
+  ctx.lineTo(centerX + 15, centerY);
+  ctx.stroke();
+  
+  ctx.beginPath();
+  ctx.moveTo(centerX, centerY - 15);
+  ctx.lineTo(centerX, centerY - 5);
+  ctx.stroke();
+  
+  ctx.beginPath();
+  ctx.moveTo(centerX, centerY + 5);
+  ctx.lineTo(centerX, centerY + 15);
+  ctx.stroke();
+  
+  ctx.strokeStyle = 'red';
+  ctx.strokeRect(centerX - 2, centerY - 2, 4, 4);
+}
+
+function renderMinimap() {
+  const minimapSize = 200;
+  const minimapScale = minimapSize / (mapSize * tileSize);
+  
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+  ctx.fillRect(canvas.width - minimapSize - 10, 10, minimapSize, minimapSize);
+  
+  // Renderuj mapę z kontrastowymi kolorami
+  for (let y = 0; y < mapSize; y++) {
+    for (let x = 0; x < mapSize; x++) {
+      if (map[y][x] === 1) {
+        ctx.fillStyle = '#8B4513'; // Brązowe ściany
+      } else {
+        ctx.fillStyle = 'rgba(100, 100, 100, 0.3)'; // Szare tło
+      }
+      ctx.fillRect(
+        canvas.width - minimapSize - 10 + x * (minimapSize / mapSize),
+        10 + y * (minimapSize / mapSize),
+        minimapSize / mapSize - 1,
+        minimapSize / mapSize - 1
+      );
+    }
+  }
+  
+  // Renderuj przeciwników na minimapie
+  enemies.forEach(enemy => {
+    ctx.fillStyle = 'lime';
+    ctx.fillRect(
+      canvas.width - minimapSize - 10 + (enemy.x * minimapScale),
+      10 + (enemy.y * minimapScale),
+      8, 8
+    );
+  });
+  
+  // Renderuj gracza na minimapie
+  ctx.fillStyle = 'cyan';
+  ctx.fillRect(
+    canvas.width - minimapSize - 10 + (playerX * minimapScale) - 4,
+    10 + (playerY * minimapScale) - 4,
+    8, 8
+  );
+  
+  ctx.strokeStyle = 'cyan';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(
+    canvas.width - minimapSize - 10 + (playerX * minimapScale),
+    10 + (playerY * minimapScale)
+  );
+  ctx.lineTo(
+    canvas.width - minimapSize - 10 + ((playerX + Math.cos(playerAngle) * 50) * minimapScale),
+    10 + ((playerY + Math.sin(playerAngle) * 50) * minimapScale)
+  );
+  ctx.stroke();
+}
+
+function gameLoop() {
+  handleInput();
+  updateEnemies();
+  updateBullets();
+  renderScene();
+  renderCrosshair();
+  renderMinimap();
+  requestAnimationFrame(gameLoop);
+}
+
+function shoot() {
+  bullets.push({
+    x: playerX,
+    y: playerY,
+    angle: playerAngle
+  });
+}
+
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+});
+
+window.addEventListener('keyup', e => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+window.addEventListener('click', shoot);
+
+// Inicjalizacja gry
+initEnemies();
+
+// Instrukcje
+const instructions = document.createElement('div');
+instructions.style.position = 'absolute';
+instructions.style.bottom = '10px';
+instructions.style.left = '10px';
+instructions.style.color = 'white';
+instructions.style.fontSize = '12px';
+instructions.style.background = 'rgba(0, 0, 0, 0.7)';
+instructions.style.padding = '10px';
+instructions.style.borderRadius = '5px';
+instructions.innerHTML = `
+  <strong>Controls:</strong> WASD/Mouse<br>
+  <strong>Enemy:</strong> Green Man (300 pts)<br>
+  Health: 150HP
+`;
+document.body.appendChild(instructions);
+
+gameLoop();
+</script>
+</body>
+</html>
